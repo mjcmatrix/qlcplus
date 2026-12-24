@@ -45,19 +45,19 @@ private slots:
     void write();
     void writeRelative();
     void reset();
-    void passthroughMerge();
-    void passthroughReplace();
+    void passthroughHTP();
+    void passthroughLTP();
+    void passthroughOverwrite();
 
     void loadEmpty();
     void loadPassthroughTrue();
     void loadPassthrough1();
     void loadPassthroughFalse();
-    void loadPassthroughModeReplace();
-    void loadPassthroughModeMissing();
+    void loadPassthroughMode();
     void loadWrong();
     void saveEmpty();
     void savePasthroughTrue();
-    void savePassthroughModeReplace();
+    void savePassthroughMode();
 
     void setGMValueEfficiency();
     void writeEfficiency();

@@ -73,6 +73,9 @@ InputOutputManager::InputOutputManager(QQuickView *view, Doc *doc, QObject *pare
     connect(m_doc->masterTimer(), &MasterTimer::showTempoChanged,
             this, &InputOutputManager::slotShowTempoChanged, Qt::QueuedConnection);
     connect(m_doc, &Doc::functionNameChanged, this, &InputOutputManager::slotFunctionNameChanged);
+    // always track the input values, since the input patches emit only the changes
+    connect(m_ioMap, &InputOutputMap::inputValueChanged,
+            this, &InputOutputManager::slotInputMonitorValueChanged, Qt::DirectConnection);
 }
 
 void InputOutputManager::slotDocLoaded()
@@ -224,6 +227,19 @@ void InputOutputManager::removeLastUniverse()
 int InputOutputManager::universesCount()
 {
     return m_ioMap->universesCount();
+}
+
+void InputOutputManager::setPassthroughMode(quint32 universeId, int mode)
+{
+    Universe *universe = m_ioMap->universe(universeId);
+    if (universe == nullptr)
+        return;
+
+    if (universe->passthroughMode() == Universe::PassthroughMode(mode))
+        return;
+
+    universe->setPassthroughMode(Universe::PassthroughMode(mode));
+    m_doc->setModified();
 }
 
 bool InputOutputManager::blackout() const
@@ -708,6 +724,40 @@ void InputOutputManager::configurePlugin(QString pluginName)
     m_ioMap->configurePlugin(pluginName);
 }
 
+void InputOutputManager::rescanDevices()
+{
+    for (QLCIOPlugin *plugin : m_doc->ioPluginCache()->plugins())
+        plugin->rescanDevices();
+}
+
+QVariantList InputOutputManager::inputMonitorValues()
+{
+    QVariantList values;
+    QMutexLocker locker(&m_inputMonitorMutex);
+
+    for (const char val : m_inputMonitorValues.value(quint32(m_selectedUniverseIndex)))
+        values.append(int(uchar(val)));
+
+    return values;
+}
+
+void InputOutputManager::slotInputMonitorValueChanged(quint32 universe, quint32 channel,
+                                                      uchar value, const QString &key)
+{
+    Q_UNUSED(key)
+
+    if (channel >= UNIVERSE_SIZE)
+        return;
+
+    // called directly from the thread flushing the input
+    QMutexLocker locker(&m_inputMonitorMutex);
+    QByteArray &values = m_inputMonitorValues[universe];
+    if (values.isEmpty())
+        values.fill(0, UNIVERSE_SIZE);
+
+    values[channel] = char(value);
+}
+
 bool InputOutputManager::canConfigurePlugin(QString pluginName) const
 {
     return m_ioMap->canConfigurePlugin(pluginName);
@@ -724,7 +774,7 @@ int InputOutputManager::outputPatchesCount(int universe) const
 
 QString InputOutputManager::profileUserFolder()
 {
-    return m_ioMap->userProfileDirectory().absolutePath();
+    return m_ioMap->userProfileDirectory().path();
 }
 
 void InputOutputManager::createInputProfile()
@@ -760,7 +810,7 @@ bool InputOutputManager::saveInputProfile()
         return false;
 
     QDir dir(InputOutputMap::userProfileDirectory());
-    QString absPath = QString("%1/%2-%3%4").arg(dir.absolutePath())
+    QString absPath = QString("%1/%2-%3%4").arg(dir.path())
                        .arg(m_editProfile->manufacturer())
                        .arg(m_editProfile->model())
                        .arg(KExtInputProfile);
@@ -835,7 +885,7 @@ QVariant InputOutputManager::universeInputProfiles(int universe)
             profileMap.insert("name", name);
             profileMap.insert("line", name);
             profileMap.insert("plugin", type);
-            if (ip->path().startsWith(pSysPath.absolutePath()))
+            if (ip->path().startsWith(pSysPath.path()))
                 profileMap.insert("isUser", false);
             else
                 profileMap.insert("isUser", true);

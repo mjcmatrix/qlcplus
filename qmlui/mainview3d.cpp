@@ -1549,9 +1549,8 @@ void MainView3D::initializeFixture(quint32 itemID, QEntity *fxEntity, const QSce
 #endif
     }
 
-    // at last, preview the fixture channels
-    QByteArray values;
-    updateFixture(fixture, values);
+    // Initialize only this item so other heads keep their current animations.
+    updateFixtureItem(fixture, headIndex, linkedIndex, QByteArray(), true);
 }
 
 void MainView3D::updateFixture(Fixture *fixture, QByteArray &previous)
@@ -1601,7 +1600,7 @@ void MainView3D::slotApplyPendingUpdates()
     emit sceneUpdateAllowed();
 }
 
-void MainView3D::updateFixtureItem(Fixture *fixture, quint16 headIndex, quint16 linkedIndex, const QByteArray &previous)
+void MainView3D::updateFixtureItem(Fixture *fixture, quint16 headIndex, quint16 linkedIndex, const QByteArray &previous, bool initialPosition)
 {
     quint32 itemID = FixtureUtils::fixtureItemID(fixture->id(), headIndex, linkedIndex);
     SceneItem *meshItem = m_entitiesMap.value(itemID, nullptr);
@@ -1891,7 +1890,8 @@ void MainView3D::updateFixtureItem(Fixture *fixture, quint16 headIndex, quint16 
     {
         QMetaObject::invokeMethod(fixtureItem, "setPosition",
                 Q_ARG(QVariant, panValue),
-                Q_ARG(QVariant, tiltValue));
+                Q_ARG(QVariant, tiltValue),
+                Q_ARG(QVariant, initialPosition));
     }
 }
 

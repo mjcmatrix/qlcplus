@@ -48,7 +48,6 @@ void Universe_Test::initial()
     QCOMPARE(m_uni->totalChannels(), ushort(0));
     QCOMPARE(m_uni->hasChanged(), false);
     QCOMPARE(m_uni->passthrough(), false);
-    QCOMPARE(m_uni->passthroughMode(), Universe::PassthroughMerge);
     QVERIFY(m_uni->inputPatch() == NULL);
     QVERIFY(m_uni->outputPatch(0) == NULL);
     QVERIFY(m_uni->feedbackPatch() == NULL);
@@ -457,75 +456,98 @@ void Universe_Test::reset()
         QCOMPARE((int)m_uni->postGMValues()->at(i), 0);
 }
 
-void Universe_Test::passthroughMerge()
+void Universe_Test::passthroughHTP()
 {
-    m_uni->setChannelCapability(0, QLCChannel::Pan);
-    m_uni->setChannelDefaultValue(0, 128);
-    m_uni->setPassthrough(true);
-    QCOMPARE(m_uni->passthroughMode(), Universe::PassthroughMerge);
+    QCOMPARE(m_uni->passthroughMode(), Universe::PassthroughOFF);
+    QCOMPARE(m_uni->passthrough(), false);
+    m_uni->setPassthroughMode(Universe::PassthroughHTP);
+    QCOMPARE(m_uni->passthrough(), true);
 
-    // a lower input value is masked by the internal value (HTP)
-    m_uni->slotInputValueChanged(0, 0, 40);
-    QCOMPARE(m_uni->postGMValue(0), uchar(128));
-
-    // a higher input value wins
-    m_uni->slotInputValueChanged(0, 0, 200);
-    QCOMPARE(m_uni->postGMValue(0), uchar(200));
-
-    m_uni->slotInputValueChanged(0, 0, 40);
-    m_uni->reset(0, 1);
-    QCOMPARE(m_uni->postGMValue(0), uchar(40));
+    // a lower input is masked by the universe value
     m_uni->write(0, 128);
-    QCOMPARE(m_uni->postGMValue(0), uchar(128));
-    QCOMPARE(m_uni->applyPassthrough(0, 128), uchar(128));
+    m_uni->slotInputValueChanged(0, 0, 40);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(128));
+
+    // a higher input wins
+    m_uni->slotInputValueChanged(0, 0, 200);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(200));
+
+    // a higher universe value wins again
+    m_uni->write(0, 250);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(250));
 }
 
-void Universe_Test::passthroughReplace()
+void Universe_Test::passthroughLTP()
 {
-    m_uni->setChannelCapability(0, QLCChannel::Pan);
-    m_uni->setChannelCapability(1, QLCChannel::Intensity);
-    m_uni->setChannelDefaultValue(0, 128);
-    m_uni->setPassthrough(true);
-    m_uni->setPassthroughMode(Universe::PassthroughReplace);
-    QCOMPARE(m_uni->passthroughMode(), Universe::PassthroughReplace);
+    m_uni->setPassthroughMode(Universe::PassthroughHTP);
 
-    // input values replace the internal values, whether lower or higher
+    // the input already has a value when switching to LTP: it owns the channel
+    m_uni->write(0, 128);
     m_uni->slotInputValueChanged(0, 0, 40);
-    QCOMPARE(m_uni->postGMValue(0), uchar(40));
-    m_uni->slotInputValueChanged(0, 1, 10);
-    m_uni->write(1, 255);
-    QCOMPARE(m_uni->postGMValue(1), uchar(10));
+    m_uni->write(1, 128);
+    m_uni->setPassthroughMode(Universe::PassthroughLTP);
+    QCOMPARE(m_uni->passthroughMode(), Universe::PassthroughLTP);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(40));
+    QCOMPARE(quint8(m_uni->postGMValues()->at(1)), quint8(128));
 
-    // internal writes are ignored
-    m_uni->write(0, 255);
-    QCOMPARE(m_uni->preGMValue(0), uchar(255));
-    QCOMPARE(m_uni->postGMValue(0), uchar(40));
+    // no QLC+ changes on a tick: the input keeps the channel
+    m_uni->updatePassthroughOwners();
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(40));
 
-    // reset and intensity zeroing keep the input values
-    m_uni->reset(0, 1);
-    QCOMPARE(m_uni->postGMValue(0), uchar(40));
-    m_uni->zeroIntensityChannels();
-    QCOMPARE(m_uni->postGMValue(1), uchar(10));
+    // a QLC+ change takes the channel at the end of the tick
+    m_uni->write(0, 100);
+    m_uni->updatePassthroughOwners();
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(100));
 
-    // the Grand Master does not affect input values
-    m_gm->setValue(0);
-    QCOMPARE(m_uni->postGMValue(1), uchar(10));
-    m_gm->setValue(255);
+    // the same input value is not a change
+    m_uni->slotInputValueChanged(0, 0, 40);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(100));
 
-    QCOMPARE(m_uni->applyPassthrough(0, 255), uchar(40));
+    // an input change takes the channel back, even with a lower value
+    m_uni->slotInputValueChanged(0, 0, 30);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(30));
 
-    // going back to merge recomputes the output from both sources
+    // rewriting the same QLC+ value is not a change
+    m_uni->write(0, 100);
+    m_uni->updatePassthroughOwners();
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(30));
+
+    // back to HTP
+    m_uni->setPassthroughMode(Universe::PassthroughHTP);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(100));
+}
+
+void Universe_Test::passthroughOverwrite()
+{
+    m_uni->setPassthroughMode(Universe::PassthroughOverwrite);
+    QCOMPARE(m_uni->passthroughMode(), Universe::PassthroughOverwrite);
+
+    // the input value is output, lower or higher
     m_uni->write(0, 128);
-    QCOMPARE(m_uni->postGMValue(0), uchar(40));
-    m_uni->setPassthroughMode(Universe::PassthroughMerge);
-    QCOMPARE(m_uni->postGMValue(0), uchar(128));
+    m_uni->slotInputValueChanged(0, 0, 40);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(40));
+    m_uni->slotInputValueChanged(0, 0, 200);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(200));
 
-    // with passthrough disabled, the mode has no effect
-    m_uni->setPassthroughMode(Universe::PassthroughReplace);
-    m_uni->setPassthrough(false);
-    m_uni->write(0, 128);
-    QCOMPARE(m_uni->postGMValue(0), uchar(128));
-    QCOMPARE(m_uni->applyPassthrough(0, 128), uchar(128));
+    // QLC+ writes are ignored
+    m_uni->write(0, 250);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(200));
+
+    // zeroing the channels keeps the input
+    m_uni->reset(0, 10);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(200));
+
+    // back to HTP the output is recomputed
+    m_uni->write(0, 250);
+    m_uni->setPassthroughMode(Universe::PassthroughHTP);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(250));
+
+    // the input is ignored when passthrough is off
+    m_uni->setPassthroughMode(Universe::PassthroughOFF);
+    QCOMPARE(m_uni->passthrough(), false);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(250));
+    m_uni->write(0, 10);
+    QCOMPARE(quint8(m_uni->postGMValues()->at(0)), quint8(10));
 }
 
 void Universe_Test::loadEmpty()
@@ -550,6 +572,7 @@ void Universe_Test::loadEmpty()
     QCOMPARE(m_uni->name(), QString("Universe 123"));
     //QCOMPARE(m_uni->id(), 1U);
     QCOMPARE(m_uni->passthrough(), false);
+    QCOMPARE(m_uni->passthroughMode(), Universe::PassthroughOFF);
 }
 
 void Universe_Test::loadPassthroughTrue()
@@ -649,53 +672,38 @@ void Universe_Test::loadPassthroughFalse()
     QCOMPARE(m_uni->passthrough(), false);
 }
 
-void Universe_Test::loadPassthroughModeReplace()
+void Universe_Test::loadPassthroughMode()
 {
-    QBuffer buffer;
-    buffer.open(QIODevice::WriteOnly | QIODevice::Text);
-    QXmlStreamWriter xmlWriter(&buffer);
+    // the passthrough values, with True/1 and False/0 for backward compatibility
+    const QStringList values = { "HTP", "LTP", "Overwrite", "True", "1", "False", "0", "Foo" };
+    const QList<bool> enabled = { true, true, true, true, true, false, false, false };
+    const QList<Universe::PassthroughMode> expected =
+        { Universe::PassthroughHTP, Universe::PassthroughLTP, Universe::PassthroughOverwrite,
+          Universe::PassthroughHTP, Universe::PassthroughHTP, Universe::PassthroughOFF,
+          Universe::PassthroughOFF, Universe::PassthroughOFF };
 
-    xmlWriter.writeStartElement("Universe");
-    xmlWriter.writeAttribute("Name", "Universe 123");
-    xmlWriter.writeAttribute("Passthrough", "True");
-    xmlWriter.writeAttribute("PassthroughMode", "Replace");
+    for (int i = 0; i < values.count(); i++)
+    {
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly | QIODevice::Text);
+        QXmlStreamWriter xmlWriter(&buffer);
 
-    xmlWriter.writeEndDocument();
-    xmlWriter.setDevice(NULL);
-    buffer.close();
+        xmlWriter.writeStartElement("Universe");
+        xmlWriter.writeAttribute("Name", "Universe 123");
+        xmlWriter.writeAttribute("Passthrough", values.at(i));
 
-    buffer.open(QIODevice::ReadOnly | QIODevice::Text);
-    QXmlStreamReader xmlReader(&buffer);
-    xmlReader.readNextStartElement();
+        xmlWriter.writeEndDocument();
+        xmlWriter.setDevice(NULL);
+        buffer.close();
 
-    QVERIFY(m_uni->loadXML(xmlReader, 0, 0) == true);
-    QCOMPARE(m_uni->passthrough(), true);
-    QCOMPARE(m_uni->passthroughMode(), Universe::PassthroughReplace);
-}
+        buffer.open(QIODevice::ReadOnly | QIODevice::Text);
+        QXmlStreamReader xmlReader(&buffer);
+        xmlReader.readNextStartElement();
 
-void Universe_Test::loadPassthroughModeMissing()
-{
-    QBuffer buffer;
-    buffer.open(QIODevice::WriteOnly | QIODevice::Text);
-    QXmlStreamWriter xmlWriter(&buffer);
-
-    xmlWriter.writeStartElement("Universe");
-    xmlWriter.writeAttribute("Name", "Universe 123");
-    xmlWriter.writeAttribute("Passthrough", "True");
-
-    xmlWriter.writeEndDocument();
-    xmlWriter.setDevice(NULL);
-    buffer.close();
-
-    buffer.open(QIODevice::ReadOnly | QIODevice::Text);
-    QXmlStreamReader xmlReader(&buffer);
-    xmlReader.readNextStartElement();
-
-    // projects without the attribute keep the HTP merge behaviour
-    m_uni->setPassthroughMode(Universe::PassthroughReplace);
-    QVERIFY(m_uni->loadXML(xmlReader, 0, 0) == true);
-    QCOMPARE(m_uni->passthrough(), true);
-    QCOMPARE(m_uni->passthroughMode(), Universe::PassthroughMerge);
+        QVERIFY(m_uni->loadXML(xmlReader, 0, 0) == true);
+        QCOMPARE(m_uni->passthrough(), enabled.at(i));
+        QCOMPARE(m_uni->passthroughMode(), expected.at(i));
+    }
 }
 
 void Universe_Test::saveEmpty()
@@ -720,7 +728,6 @@ void Universe_Test::saveEmpty()
     QCOMPARE(xmlReader.attributes().value("Name").toString(), QString("Universe 123"));
     QCOMPARE(xmlReader.attributes().value("ID").toString(), QString("1"));
     QCOMPARE(xmlReader.attributes().hasAttribute("Passthrough"), false);
-    QCOMPARE(xmlReader.attributes().hasAttribute("PassthroughMode"), false);
 }
 
 void Universe_Test::savePasthroughTrue()
@@ -731,7 +738,7 @@ void Universe_Test::savePasthroughTrue()
 
     m_uni->setName("Universe 123");
     m_uni->setID(1);
-    m_uni->setPassthrough(true);
+    m_uni->setPassthroughMode(Universe::PassthroughHTP);
 
     QVERIFY(m_uni->saveXML(&xmlWriter) == true);
 
@@ -745,18 +752,16 @@ void Universe_Test::savePasthroughTrue()
     QCOMPARE(xmlReader.name().toString(), QString("Universe"));
     QCOMPARE(xmlReader.attributes().value("Name").toString(), QString("Universe 123"));
     QCOMPARE(xmlReader.attributes().value("ID").toString(), QString("1"));
-    QCOMPARE(xmlReader.attributes().value("Passthrough").toString(), QString("True"));
-    QCOMPARE(xmlReader.attributes().hasAttribute("PassthroughMode"), false);
+    QCOMPARE(xmlReader.attributes().value("Passthrough").toString(), QString("HTP"));
 }
 
-void Universe_Test::savePassthroughModeReplace()
+void Universe_Test::savePassthroughMode()
 {
     QBuffer buffer;
     buffer.open(QIODevice::WriteOnly | QIODevice::Text);
     QXmlStreamWriter xmlWriter(&buffer);
 
-    m_uni->setPassthrough(true);
-    m_uni->setPassthroughMode(Universe::PassthroughReplace);
+    m_uni->setPassthroughMode(Universe::PassthroughOverwrite);
 
     QVERIFY(m_uni->saveXML(&xmlWriter) == true);
 
@@ -767,8 +772,7 @@ void Universe_Test::savePassthroughModeReplace()
     QXmlStreamReader xmlReader(&buffer);
     xmlReader.readNextStartElement();
 
-    QCOMPARE(xmlReader.attributes().value("Passthrough").toString(), QString("True"));
-    QCOMPARE(xmlReader.attributes().value("PassthroughMode").toString(), QString("Replace"));
+    QCOMPARE(xmlReader.attributes().value("Passthrough").toString(), QString("Overwrite"));
 }
 
 void Universe_Test::setGMValueEfficiency()

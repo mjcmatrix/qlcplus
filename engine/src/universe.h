@@ -52,7 +52,9 @@ class Doc;
 #define KXMLQLCUniverseName         QStringLiteral("Name")
 #define KXMLQLCUniverseID           QStringLiteral("ID")
 #define KXMLQLCUniversePassthrough  QStringLiteral("Passthrough")
-#define KXMLQLCUniversePassthroughMode QStringLiteral("PassthroughMode")
+#define KXMLQLCUniversePassthroughHTP       QStringLiteral("HTP")
+#define KXMLQLCUniversePassthroughLTP       QStringLiteral("LTP")
+#define KXMLQLCUniversePassthroughOverwrite QStringLiteral("Overwrite")
 
 #define KXMLQLCUniverseInputPatch    QStringLiteral("Input")
 #define KXMLQLCUniverseOutputPatch   QStringLiteral("Output")
@@ -74,7 +76,6 @@ class Universe : public QThread
 
     Q_PROPERTY(QString name READ name WRITE setName NOTIFY nameChanged)
     Q_PROPERTY(quint32 id READ id CONSTANT)
-    Q_PROPERTY(bool passthrough READ passthrough WRITE setPassthrough NOTIFY passthroughChanged)
     Q_PROPERTY(PassthroughMode passthroughMode READ passthroughMode WRITE setPassthroughMode NOTIFY passthroughModeChanged)
     Q_PROPERTY(InputPatch *inputPatch READ inputPatch NOTIFY inputPatchChanged)
     Q_PROPERTY(int outputPatchesCount READ outputPatchesCount NOTIFY outputPatchesCountChanged)
@@ -82,7 +83,7 @@ class Universe : public QThread
 
 public:
     /** Construct a new Universe */
-    Universe(quint32 id = invalid(), GrandMaster *gm = NULL, QObject *parent = 0);
+    explicit Universe(quint32 id = invalid(), GrandMaster *gm = NULL, QObject *parent = 0);
 
     /** Destructor */
     virtual ~Universe();
@@ -100,13 +101,15 @@ public:
     };
 
     /**
-     * How the input values of a passthrough universe are combined
-     * with the values produced internally by QLC+
+     * The passthrough mode: disabled, or how the input values
+     * are merged with the universe values
      */
     enum PassthroughMode
     {
-        PassthroughMerge = 0, /** HTP merge of input and internal values */
-        PassthroughReplace    /** Input values only, internal values are ignored */
+        PassthroughOFF = 0,     //! passthrough disabled
+        PassthroughHTP,         //! the highest value wins
+        PassthroughLTP,         //! the latest change wins
+        PassthroughOverwrite    //! the input values only
     };
     Q_ENUM(PassthroughMode)
 
@@ -148,29 +151,14 @@ public:
     bool hasChanged() const;
 
     /**
-     * Enable or disable the passthrough mode for this universe
-     */
-    void setPassthrough(bool enable);
-
-    /**
-     * Returns if the universe is in passthrough mode
+     * Returns if the universe is in passthrough mode,
+     * meaning any passthrough mode except PassthroughOFF
      */
     bool passthrough() const;
 
-    /**
-     * Set how input values are combined with internal values
-     * when the universe is in passthrough mode
-     */
-    void setPassthroughMode(PassthroughMode mode);
-
-    /**
-     * Returns how input values are combined with internal values
-     * when the universe is in passthrough mode
-     */
+    /** Get/Set the passthrough mode. PassthroughOFF disables passthrough */
     PassthroughMode passthroughMode() const;
-
-    static QString passthroughModeToString(PassthroughMode mode);
-    static PassthroughMode stringToPassthroughMode(const QString &mode);
+    void setPassthroughMode(PassthroughMode mode);
 
     /**
      * Enable or disable the monitor mode for this universe
@@ -204,9 +192,14 @@ protected:
     uchar applyModifiers(int channel, uchar value);
     void updatePostGMValue(int channel);
 
+    /** LTP passthrough: give the input the channels where it has a value */
+    void resetPassthroughOwners();
+
+    /** LTP passthrough: give QLC+ the channels changed during the last tick */
+    void updatePassthroughOwners();
+
 signals:
     void nameChanged();
-    void passthroughChanged();
     void passthroughModeChanged();
 
 protected:
@@ -216,9 +209,7 @@ protected:
     QString m_name;
     /** Reference to the Grand Master to perform values scaling */
     GrandMaster *m_grandMaster;
-    /** Variable that determine if a universe is in passthrough mode */
-    bool m_passthrough;
-    /** How input values are combined with internal values in passthrough mode */
+    /** The passthrough mode. PassthroughOFF when disabled */
     PassthroughMode m_passthroughMode;
     /** Flag to monitor the universe changes */
     bool m_monitor;
@@ -536,6 +527,10 @@ protected:
 
     /** Array of values from input line, when passtrhough is enabled */
     QScopedPointer<QByteArray> m_passthroughValues;
+    /** LTP passthrough: non-zero for the channels last changed by the input */
+    QScopedPointer<QByteArray> m_passthroughInputOwned;
+    /** LTP passthrough: the pre-GM values of the previous tick, to detect QLC+ changes */
+    QScopedPointer<QByteArray> m_passthroughLastPreGMValues;
 
     /* impl speedup */
     void updateIntensityChannelsRanges();

@@ -32,6 +32,36 @@ SidePanel
     property int selectedItemsCount: functionManager.selectedFunctionCount + functionManager.selectedFolderCount
     property bool inShowManager: false
 
+    stateKey: inShowManager ? "showRightPanel" : "fnfRightPanel"
+
+    Component.onCompleted:
+    {
+        var state = UIState.get(stateKey, null)
+        if (!state || !state.source || state.source === "qrc:/TimingUtils.qml")
+        {
+            // no editor is shown: the editors are gone with the view,
+            // so don't leave a stale editor in the engine
+            if (!inShowManager && functionManager.isEditing)
+                functionManager.setEditorFunction(-1, false, false)
+        }
+
+        if (!state || !state.source)
+            return
+
+        if (state.source === "qrc:/TimingUtils.qml")
+        {
+            timeToolButton.checked = true
+            restorePanel(state.source, state.width)
+            return
+        }
+
+        funcManagerButton.checked = true
+        restoreFunctionPanel(state)
+
+        if (loaderSource === "qrc:/SceneEditor.qml" || loaderSource === "qrc:/SequenceEditor.qml")
+            bottomPanel.restoreSceneConsole()
+    }
+
     function confirmDeleteSelectedItems()
     {
         var selNames = functionManager.selectedItemNames()
@@ -169,12 +199,6 @@ SidePanel
         }
     }
 
-    // the editors are gone with the view: don't leave a stale editor in the engine
-    Component.onCompleted:
-    {
-        if (!inShowManager && functionManager.isEditing)
-            functionManager.setEditorFunction(-1, false, false)
-    }
 
     // keep the toggle in sync with the drawer, whatever opened or closed it
     onIsOpenChanged:
@@ -187,6 +211,8 @@ SidePanel
     {
         if (item.hasOwnProperty("functionID"))
             item.functionID = ID
+        if (item.restoreScroll)
+            item.restoreScroll()
     }
 
     FileDialog

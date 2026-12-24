@@ -53,7 +53,6 @@ ContextManager::ContextManager(QQuickView *view, Doc *doc,
     , m_currentSubContext("2D")
     , m_multipleSelection(false)
     , m_positionPicking(false)
-    , m_showFixtureGroups(false)
     , m_lastPickedPoint(QVector3D())
     , m_lastClickedType(App::NoDragItem)
     , m_universeFilter(Universe::invalid())
@@ -488,15 +487,16 @@ void ContextManager::setLastClickedType(const int &newLastClickedType)
 
 bool ContextManager::showFixtureGroups() const
 {
-    return m_showFixtureGroups;
+    return m_monProps->showFixtureGroups();
 }
 
 void ContextManager::setShowFixtureGroups(bool show)
 {
-    if (m_showFixtureGroups == show)
+    if (showFixtureGroups() == show)
         return;
 
-    m_showFixtureGroups = show;
+    m_monProps->setShowFixtureGroups(show);
+    m_doc->setModified();
 
     emit showFixtureGroupsChanged();
 }
@@ -516,6 +516,7 @@ void ContextManager::resetContexts()
     m_editingEnabled = false;
 
     emit environmentSizeChanged();
+    emit showFixtureGroupsChanged();
 
     if (m_DMXView->isEnabled())
         m_DMXView->slotRefreshView();
@@ -1258,6 +1259,9 @@ void ContextManager::setFixturesAlignment(int alignment)
         QVector3D fxPos = m_monProps->fixturePosition(fxID, headIndex, linkedIndex);
 
         FixtureUtils::alignItem(firstPos, fxPos, m_monProps->pointOfView(), alignment);
+        Tardis::instance()->enqueueAction(Tardis::FixtureSetPosition, itemID,
+                                          QVariant(m_monProps->fixturePosition(fxID, headIndex, linkedIndex)),
+                                          QVariant(fxPos));
         m_monProps->setFixturePosition(fxID, headIndex, linkedIndex, fxPos);
         if (m_2DView->isEnabled())
             m_2DView->updateFixturePosition(itemID, fxPos);
@@ -1297,7 +1301,8 @@ void ContextManager::setFixturesDistribution(int direction)
         Fixture *fixture = m_doc->fixture(fxID);
         QPointF fxPos = FixtureUtils::item2DPosition(m_monProps, m_monProps->pointOfView(),
                                                      m_monProps->fixturePosition(fxID, headIndex, linkedIndex));
-        QSizeF fxRect = FixtureUtils::item2DDimension(fixture->fixtureMode(), m_monProps->pointOfView());
+        QSizeF fxRect = FixtureUtils::item2DDimension(fixture->type() == QLCFixtureDef::Dimmer ? nullptr : fixture->fixtureMode(),
+                                                      m_monProps->pointOfView());
         qreal pos = direction == Qt::Horizontal ? fxPos.x() : fxPos.y();
         qreal size = direction == Qt::Horizontal ? fxRect.width() : fxRect.height();
         int i = 0;
@@ -1342,7 +1347,8 @@ void ContextManager::setFixturesDistribution(int direction)
         quint16 headIndex = FixtureUtils::itemHeadIndex(itemID);
         quint16 linkedIndex = FixtureUtils::itemLinkedIndex(itemID);
         Fixture *fixture = m_doc->fixture(fxID);
-        QSizeF fxRect = FixtureUtils::item2DDimension(fixture->fixtureMode(), m_monProps->pointOfView());
+        QSizeF fxRect = FixtureUtils::item2DDimension(fixture->type() == QLCFixtureDef::Dimmer ? nullptr : fixture->fixtureMode(),
+                                                      m_monProps->pointOfView());
         qreal size = direction == Qt::Horizontal ? fxRect.width() : fxRect.height();
         QVector3D fxPos = m_monProps->fixturePosition(fxID, headIndex, linkedIndex);
 
@@ -1377,6 +1383,9 @@ void ContextManager::setFixturesDistribution(int direction)
                 break;
             }
 
+            Tardis::instance()->enqueueAction(Tardis::FixtureSetPosition, itemID,
+                                              QVariant(m_monProps->fixturePosition(fxID, headIndex, linkedIndex)),
+                                              QVariant(fxPos));
             m_monProps->setFixturePosition(fxID, headIndex, linkedIndex, fxPos);
             if (m_2DView->isEnabled())
                 m_2DView->updateFixturePosition(itemID, fxPos);

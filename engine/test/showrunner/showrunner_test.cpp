@@ -1006,8 +1006,8 @@ void ShowRunner_Test::tempoMapStepEndsWithItem()
     chaser->setDurationMode(Chaser::Common);
     chaser->setDuration(1000);
     m_doc->addFunction(chaser);
-    chaser->addStep(s1->id());
-    chaser->addStep(s2->id());
+    chaser->addStep(ChaserStep(s1->id()));
+    chaser->addStep(ChaserStep(s2->id()));
 
     Show *show = createLiveShow();
     TempoMap map;

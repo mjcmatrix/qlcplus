@@ -230,7 +230,7 @@ Entity
     // physical slew time rather than being paced to the (long) elapsed interval.
     readonly property real continuousUpdateGap: 1000
 
-    function setPosition(pan, tilt)
+    function setPosition(pan, tilt, initialPosition)
     {
         // Time since the last update. On a continuous effect (e.g. an EFX) this is
         // the tick period, and we pace the animation to it so consecutive ticks
@@ -239,7 +239,7 @@ Entity
         var now = Date.now()
         var elapsed = (lastPositionTime > 0) ? (now - lastPositionTime) : continuousUpdateGap + 1
         var oneShot = (elapsed <= 0 || elapsed >= continuousUpdateGap)
-        lastPositionTime = now
+        lastPositionTime = initialPosition ? 0 : now
 
         if (panMaxDegrees)
         {
@@ -247,12 +247,17 @@ Entity
             var panDeg = (panMaxDegrees / 0xFFFF) * pan
             var panTgtDeg = invertedPan ? basePanPos + panMaxDegrees - panDeg : basePanPos + panDeg
             panAnim.stop()
-            panAnim.from = live.pan
-            panAnim.to = panTgtDeg
-            // Physical slew time for this move: the fastest a real head could do it.
-            var panPhysical = (panSpeed / panMaxDegrees) * Math.abs(panAnim.to - panAnim.from)
-            panAnim.duration = animationDuration(elapsed, panPhysical, oneShot)
-            panAnim.start()
+            if (initialPosition)
+                live.pan = panRotation = panTgtDeg
+            else
+            {
+                panAnim.from = live.pan
+                panAnim.to = panTgtDeg
+                // Physical slew time for this move: the fastest a real head could do it.
+                var panPhysical = (panSpeed / panMaxDegrees) * Math.abs(panAnim.to - panAnim.from)
+                panAnim.duration = animationDuration(elapsed, panPhysical, oneShot)
+                panAnim.start()
+            }
         }
 
         if (tiltMaxDegrees)
@@ -265,11 +270,16 @@ Entity
             else
                 tiltTgtDeg = invertedTilt ? -baseTiltPos + tiltDeg : baseTiltPos - tiltDeg
             tiltAnim.stop()
-            tiltAnim.from = live.tilt
-            tiltAnim.to = tiltTgtDeg
-            var tiltPhysical = (tiltSpeed / tiltMaxDegrees) * Math.abs(tiltAnim.to - tiltAnim.from)
-            tiltAnim.duration = animationDuration(elapsed, tiltPhysical, oneShot)
-            tiltAnim.start()
+            if (initialPosition)
+                live.tilt = tiltRotation = tiltTgtDeg
+            else
+            {
+                tiltAnim.from = live.tilt
+                tiltAnim.to = tiltTgtDeg
+                var tiltPhysical = (tiltSpeed / tiltMaxDegrees) * Math.abs(tiltAnim.to - tiltAnim.from)
+                tiltAnim.duration = animationDuration(elapsed, tiltPhysical, oneShot)
+                tiltAnim.start()
+            }
         }
     }
 

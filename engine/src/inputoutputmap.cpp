@@ -239,7 +239,11 @@ void InputOutputMap::setUniversePassthrough(int index, bool enable)
 {
     if (index < 0 || index >= m_universeArray.count())
         return;
-    m_universeArray.at(index)->setPassthrough(enable);
+
+    // enabling keeps the current mode if passthrough is already on
+    Universe *universe = m_universeArray.at(index);
+    if (universe->passthrough() != enable)
+        universe->setPassthroughMode(enable ? Universe::PassthroughHTP : Universe::PassthroughOFF);
 }
 
 bool InputOutputMap::getUniversePassthrough(int index) const
@@ -247,20 +251,6 @@ bool InputOutputMap::getUniversePassthrough(int index) const
     if (index < 0 || index >= m_universeArray.count())
         return false;
     return m_universeArray.at(index)->passthrough();
-}
-
-void InputOutputMap::setUniversePassthroughMode(int index, Universe::PassthroughMode mode)
-{
-    if (index < 0 || index >= m_universeArray.count())
-        return;
-    m_universeArray.at(index)->setPassthroughMode(mode);
-}
-
-Universe::PassthroughMode InputOutputMap::getUniversePassthroughMode(int index) const
-{
-    if (index < 0 || index >= m_universeArray.count())
-        return Universe::PassthroughMerge;
-    return m_universeArray.at(index)->passthroughMode();
 }
 
 void InputOutputMap::setUniverseMonitor(int index, bool enable)
@@ -846,7 +836,7 @@ void InputOutputMap::loadProfiles(const QDir& dir)
         QLCInputProfile* prof;
         QString path;
 
-        path = dir.absoluteFilePath(it.next());
+        path = dir.filePath(it.next());
         prof = QLCInputProfile::loader(path);
         if (prof != NULL)
         {
@@ -1306,11 +1296,11 @@ void InputOutputMap::loadDefaults()
         key = QString("/inputmap/universe%1/passthrough/").arg(i);
         passthrough = settings.value(key).toBool();
         if (passthrough == true)
-            m_universeArray.at(i)->setPassthrough(passthrough);
-
-        key = QString("/inputmap/universe%1/passthroughmode/").arg(i);
-        m_universeArray.at(i)->setPassthroughMode(
-            Universe::stringToPassthroughMode(settings.value(key).toString()));
+        {
+            key = QString("/inputmap/universe%1/passthroughmode/").arg(i);
+            m_universeArray.at(i)->setPassthroughMode(
+                Universe::PassthroughMode(settings.value(key, int(Universe::PassthroughHTP)).toInt()));
+        }
 
         /* Do the mapping */
         if (plugin != KInputNone && input != KInputNone)
@@ -1388,9 +1378,9 @@ void InputOutputMap::saveDefaults() const
             settings.remove(key);
 
         key = QString("/inputmap/universe%1/passthroughmode/").arg(i);
-        Universe::PassthroughMode passthroughMode = m_universeArray.at(i)->passthroughMode();
-        if (passthroughMode != Universe::PassthroughMerge)
-            settings.setValue(key, Universe::passthroughModeToString(passthroughMode));
+        Universe::PassthroughMode ptMode = m_universeArray.at(i)->passthroughMode();
+        if (ptMode != Universe::PassthroughOFF && ptMode != Universe::PassthroughHTP)
+            settings.setValue(key, int(ptMode));
         else
             settings.remove(key);
     }

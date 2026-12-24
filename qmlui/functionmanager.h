@@ -46,7 +46,6 @@ class FunctionManager final : public QObject
     Q_PROPERTY(int selectedFunctionCount READ selectedFunctionCount NOTIFY selectedFunctionCountChanged)
     Q_PROPERTY(int selectedFolderCount READ selectedFolderCount NOTIFY selectedFolderCountChanged)
     Q_PROPERTY(bool isEditing READ isEditing NOTIFY isEditingChanged)
-    Q_PROPERTY(int viewPosition READ viewPosition WRITE setViewPosition NOTIFY viewPositionChanged)
 
     Q_PROPERTY(int sceneCount READ sceneCount NOTIFY sceneCountChanged)
     Q_PROPERTY(int chaserCount READ chaserCount NOTIFY chaserCountChanged)
@@ -228,9 +227,6 @@ public:
     QStringList pictureExtensions() const;
     QStringList videoExtensions() const;
 
-    void setViewPosition(int viewPosition);
-    int viewPosition() const;
-
 protected:
     quint32 addFunctiontoDoc(Function *func, QString name, bool select);
     void addFunctionTreeItem(Function *func);
@@ -265,6 +261,10 @@ protected:
     /** Count the Functions of each type in the Doc and notify the counts */
     void updateFunctionCounts();
     void emitFunctionCounts();
+
+    /** Remove $fid from the Functions using it, recording each removal
+     *  so that it can be undone */
+    void removeFunctionReferences(quint32 fid);
     void clearTree();
     void moveFunction(quint32 fID, QString newPath);
     void storeExpandedPaths();
@@ -297,7 +297,6 @@ signals:
     void previewEnabledChanged();
     void scenePreviewEnabledChanged();
     void isEditingChanged(bool editing);
-    void viewPositionChanged(int viewPosition);
 
 public:
     /** Move the tree item of the Function with ID $fid to where its
@@ -320,9 +319,6 @@ private:
     Doc *m_doc;
     /** Reference to the Functions tree model */
     TreeModel *m_functionTree;
-    /** The QML ListView position in pixel for state restoring */
-    int m_viewPosition;
-
     /** Flag that hold if Functions preview is enabled or not */
     bool m_previewEnabled;
 

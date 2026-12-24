@@ -37,10 +37,13 @@ Rectangle
 
     property alias itemID: viewLoader.itemID
 
-    // width temporarily added by the loaded content (e.g. a second drawer)
-    property int extraWidth: 0
+    // set by the panels whose open state and width are remembered
+    property string stateKey: ""
 
     signal contentLoaded(var item, int ID)
+
+    // width temporarily added by the loaded content (e.g. a second drawer)
+    property int extraWidth: 0
 
     function addExtraWidth(w)
     {
@@ -63,6 +66,60 @@ Rectangle
             removeExtraWidth()
         else
             extraWidth = 0
+
+        saveState()
+    }
+
+    function saveState()
+    {
+        if (!stateKey)
+            return
+
+        // keep track of the last Function editor shown by any panel
+        if (loaderSource && functionManager.getEditorResource(itemID) === loaderSource)
+            UIState.set("editorID", itemID)
+
+        UIState.set(stateKey, { source: isOpen ? loaderSource : "",
+                                width: animateOpen.running ? expandedWidth : width - extraWidth,
+                                itemID: itemID })
+    }
+
+    /* Reopen the panel without animation. The caller checks the related button */
+    function restorePanel(source, panelWidth)
+    {
+        isOpen = true
+        // the restored width doesn't include what the content adds
+        extraWidth = 0
+        width = panelWidth
+        loaderSource = source
+    }
+
+    /* Reopen the Function editor saved in $state, or the Function list */
+    function restoreFunctionPanel(state)
+    {
+        var listSource = "qrc:/FunctionManager.qml"
+        var source = state.source
+
+        // getEditorResource returns the list for a Function that doesn't exist
+        if (source !== listSource && functionManager.getEditorResource(state.itemID) === source)
+        {
+            // The editor normally survives a context switch, along with its
+            // previous view. Recreate it only if another one took its place
+            if (!functionManager.isEditing || UIState.get("editorID", -1) !== state.itemID)
+            {
+                functionManager.setEditorFunction(-1, false, false)
+                functionManager.setEditorFunction(state.itemID, false, false)
+            }
+            itemID = state.itemID
+        }
+        else
+        {
+            if (source !== listSource && functionManager.isEditing)
+                functionManager.setEditorFunction(-1, false, false)
+            source = listSource
+        }
+
+        restorePanel(source, state.width)
     }
 
     function animatePanel(checked)
@@ -85,6 +142,7 @@ Rectangle
             isOpen = false
             loaderSource = ""
         }
+        saveState()
     }
 
     Loader
@@ -163,6 +221,7 @@ Rectangle
             drag.axis: Drag.XAxis
             //drag.minimumX: 0
             drag.maximumX: mainView.width - collapseWidth
+            onReleased: saveState()
 
             onPositionChanged:
             {
